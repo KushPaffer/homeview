@@ -17,7 +17,13 @@ homeview tiles <popup|window> add <entity> [index]
 homeview tiles <popup|window> remove <entity>
 homeview tiles <popup|window> move <entity> <index>
 homeview tiles window size <entity> <normal|wide>
+homeview homes --json                          # every Home Assistant added: id, title, url, current
+homeview homes use <id>                        # switch; every command above uses the current one
 ```
+
+With several homes (home, office), check `homeview homes --json` before
+switching anything, and say which home you switched in. Switch back to the
+one that was current when you are done.
 
 Actions: `toggle`, `on`, `off`, `brightness <0-100>` (lights),
 `temperature <degrees>` (thermostats), `open`, `close`, `stop` (covers),

@@ -8,11 +8,26 @@ Item {
     id: page
     signal done()
 
+    readonly property var home: backend.homes.find(h => h.current) || ({})
+    // Other homes to go back to, which a new home's Cancel and Remove need.
+    readonly property bool hasOthers: backend.homes.some(h => !h.current)
+    property bool removeArmed: false
+    // Another home shown while this page is open shows that home's settings.
+    readonly property string forHome: backend.homeId
+    onForHomeChanged: if (visible) load()
+
     function load() {
         urlField.text = backend.url
         tokenField.text = ""
+        nameField.text = home.label || ""
         message.text = ""
+        removeArmed = false
         urlField.forceActiveFocus()
+    }
+    function cancel() {
+        // A home added a moment ago and never connected isn't kept.
+        if (!backend.configured && page.hasOthers) backend.removeHome(backend.homeId)
+        page.done()
     }
     Component.onCompleted: load()
 
@@ -31,7 +46,7 @@ Item {
             spacing: 14
 
             Text {
-                text: qsTr("Connect Home Assistant")
+                text: !backend.configured && page.hasOthers ? qsTr("Add a home") : qsTr("Connect Home Assistant")
                 color: "#f2f2f2"
                 font.pixelSize: 20
                 font.weight: Font.DemiBold
@@ -65,6 +80,18 @@ Item {
                 onAccepted: page.submit()
             }
 
+            TextField {
+                id: nameField
+                Layout.fillWidth: true
+                // Many Home Assistants are just called "Home".
+                placeholderText: page.home.name ? qsTr("Name in HomeView (Home Assistant calls it %1)").arg(page.home.name)
+                                                : qsTr("Name in HomeView, such as Office (optional)")
+                maximumLength: 64
+                Material.accent: theme.accent
+                Material.roundedScale: theme.radius
+                onAccepted: page.submit()
+            }
+
             Text {
                 id: message
                 Layout.fillWidth: true
@@ -91,13 +118,28 @@ Item {
                 Layout.fillWidth: true
                 Layout.topMargin: 4
                 spacing: 8
+                Button {
+                    // Two clicks, since it deletes the home's connection and tiles.
+                    text: page.removeArmed ? qsTr("Click again to remove") : qsTr("Remove this home")
+                    flat: true
+                    visible: backend.configured && page.hasOthers
+                    Material.foreground: "#ff6b6b"
+                    Material.roundedScale: theme.radius
+                    onClicked: {
+                        if (!page.removeArmed) { page.removeArmed = true; disarmRemove.restart(); return }
+                        page.removeArmed = false
+                        message.text = backend.removeHome(backend.homeId)
+                        if (message.text === "") page.done()
+                    }
+                    Timer { id: disarmRemove; interval: 3000; onTriggered: page.removeArmed = false }
+                }
                 Item { Layout.fillWidth: true }
                 Button {
                     text: qsTr("Cancel")
                     flat: true
-                    visible: backend.configured
+                    visible: backend.configured || page.hasOthers
                     Material.roundedScale: theme.radius
-                    onClicked: page.done()
+                    onClicked: page.cancel()
                 }
                 Button {
                     text: qsTr("Connect")
@@ -112,7 +154,8 @@ Item {
     }
 
     function submit() {
-        const error = backend.save(urlField.text, tokenField.text)
+        let error = backend.save(urlField.text, tokenField.text)
+        if (error === "") error = backend.renameHome(backend.homeId, nameField.text)
         message.text = error
         if (error === "") {
             tokenField.text = ""

@@ -26,9 +26,13 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList windowTiles READ windowTiles NOTIFY tilesChanged)
     Q_PROPERTY(QVariantList popupTiles READ popupTiles NOTIFY tilesChanged)
     Q_PROPERTY(QString actionError READ actionError NOTIFY actionErrorChanged)
+    // Every home HomeView knows (id, name, url, host, current) and the one shown.
+    Q_PROPERTY(QVariantList homes READ homes NOTIFY homesChanged)
+    Q_PROPERTY(QString homeId READ homeId NOTIFY homesChanged)
 
 public:
-    explicit Backend(const QString &configDirectory, QObject *parent = nullptr);
+    // The base directory holds homes.json and one directory per home.
+    explicit Backend(const QString &baseDirectory, QObject *parent = nullptr);
 
     bool configured() const { return m_client.config().isComplete(); }
     QString url() const { return m_client.config().url; }
@@ -44,6 +48,8 @@ public:
     QVariantList windowTiles() const { return m_windowTiles; }
     QVariantList popupTiles() const { return m_popupTiles; }
     QString actionError() const { return m_actionError; }
+    QVariantList homes() const { return m_homes; }
+    QString homeId() const { return m_homeId; }
 
     Q_INVOKABLE void refresh();
     // Runs a tile's action, see Entity::resolve.
@@ -56,6 +62,15 @@ public:
     // error message, or an empty string.
     Q_INVOKABLE QString save(const QString &url, const QString &token);
     Q_INVOKABLE void openInBrowser();
+    // Shows another home; the bar follows, since both read the current one.
+    Q_INVOKABLE void switchHome(const QString &id);
+    // Adds an empty home and shows it, so its connection can be entered.
+    // Returns an error message, or an empty string.
+    Q_INVOKABLE QString addHome();
+    // Forgets a home with its connection and tiles.
+    Q_INVOKABLE QString removeHome(const QString &id);
+    // The user's own name for a home; empty uses Home Assistant's.
+    Q_INVOKABLE QString renameHome(const QString &id, const QString &label);
 
 signals:
     void updated();
@@ -63,13 +78,23 @@ signals:
     void configChanged();
     void tilesChanged();
     void actionErrorChanged();
+    void homesChanged();
 
 private:
     void rebuildTiles();
     void watchLayout();
     void changeLayout(const std::function<bool(Layout &)> &change);
     void setActionError(const QString &error);
+    // Points everything at the given home and asks it for its states.
+    void showHome(const QString &id);
+    void reloadHomes();
 
+    QString m_base;
+    QString m_homeId;
+    QVariantList m_homes;
+    // Bumped on every switch, so an answer from the home shown before is
+    // dropped instead of filling the new one's tiles.
+    int m_generation = 0;
     QString m_directory;
     Client m_client;
     Snapshot m_snapshot;

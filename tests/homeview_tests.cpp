@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "entity.h"
+#include "homes.h"
 #include "layout.h"
 
 class HomeViewTests : public QObject {
@@ -128,6 +129,50 @@ private slots:
         QCOMPARE(tiles[0].toObject()["name"].toString(), QString("a"));
         QVERIFY(tiles[1].toObject()["missing"].toBool());
         QCOMPARE(tiles[1].toObject()["size"].toString(), QString("normal"));
+    }
+
+    void movesAnOldConnectionIntoTheFirstHome() {
+        QTemporaryDir dir;
+        const Config c{"http://ha.test:8123", "secret"};
+        QVERIFY(c.save(dir.path(), nullptr));
+        Layout l;
+        l.add("popup", "light.a");
+        QVERIFY(l.save(dir.path(), nullptr));
+
+        QCOMPARE(Homes::currentId(dir.path()), Homes::kFirstId);
+        const QString home = Homes::currentDirectory(dir.path());
+        QCOMPARE(Config::load(home).token, QString("secret"));
+        QCOMPARE(Layout::load(home).ids("popup"), QStringList({"light.a"}));
+        QVERIFY(!QFile::exists(dir.path() + "/config.json"));
+        QCOMPARE(QFileInfo(home).permissions() & (QFile::ReadOther | QFile::ReadGroup), QFile::Permissions());
+    }
+
+    void addsSwitchesAndRemovesHomes() {
+        QTemporaryDir dir;
+        const QString base = dir.path();
+        QCOMPARE(Homes::describe(base).size(), 0);
+        QVERIFY(Homes::remember(base, Homes::kFirstId, nullptr));
+        const QString office = Homes::add(base, nullptr);
+        QVERIFY(Homes::isValidId(office));
+        QCOMPARE(Homes::currentId(base), office);
+        QVERIFY(Homes::use(base, Homes::kFirstId, nullptr));
+        QVERIFY(!Homes::use(base, "nope", nullptr));
+        QVERIFY(!Homes::use(base, "../x", nullptr));
+
+        Homes::setName(base, office, "Home");
+        QVERIFY(Homes::setLabel(base, office, "  Office ", nullptr));
+        const QJsonObject row = Homes::describe(base)[1].toObject();
+        QCOMPARE(row["title"].toString(), QString("Office"));
+        QCOMPARE(row["name"].toString(), QString("Home"));
+        QVERIFY(!row.contains("token"));
+
+        const Config officeConfig{"http://office.test", "t"};
+        QVERIFY(officeConfig.save(Homes::directory(base, office), nullptr));
+        QVERIFY(Homes::use(base, office, nullptr));
+        QVERIFY(Homes::remove(base, office, nullptr));
+        QVERIFY(!QFile::exists(Homes::directory(base, office)));
+        QCOMPARE(Homes::currentId(base), Homes::kFirstId);
+        QVERIFY(!Homes::remove(base, "../..", nullptr));
     }
 };
 

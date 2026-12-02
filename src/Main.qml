@@ -23,6 +23,15 @@ ApplicationWindow {
 
     property bool helpVisible: false
     property bool settingsOpen: !backend.configured
+    // A home without a connection opens its settings; switching to one that
+    // has one shows its tiles.
+    Connections {
+        target: backend
+        function onHomesChanged() { if (!backend.configured) win.settingsOpen = true }
+        function onConfigChanged() { if (!backend.configured) win.settingsOpen = true }
+    }
+    property string shownHome: backend.homeId
+    onShownHomeChanged: { win.settingsOpen = !backend.configured; win.stopEditing(); win.membersOf = "" }
     property bool editing: false
     property bool pickerOpen: false
     // Which view's tiles are shown while editing: the window's own, or the
@@ -116,18 +125,21 @@ ApplicationWindow {
         return backend.online ? qsTr("Connected") : qsTr("Offline")
     }
     function tileIds() { return tiles.map(t => t.id) }
+    function currentHome() { return backend.homes.find(h => h.current) || null }
+    function homeTitle(h) { return h ? (h.title || "") : "" }
+    function openHomeMenu() { homeMenu.visible ? homeMenu.close() : homeMenu.open() }
 
     Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; enabled: !win.pickerOpen; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut {
         sequence: "Esc"; context: Qt.ApplicationShortcut
-        enabled: win.helpVisible || win.pickerOpen || win.editing || win.membersOf !== "" || (win.settingsOpen && backend.configured)
+        enabled: win.helpVisible || win.pickerOpen || win.editing || win.membersOf !== "" || (win.settingsOpen && (backend.configured || connection.hasOthers))
         onActivated: {
             if (win.helpVisible) win.helpVisible = false
             else if (win.membersOf !== "") win.membersOf = ""
             else if (win.pickerOpen) win.pickerOpen = false
             else if (win.carried !== "") win.carried = ""
             else if (win.editing) win.stopEditing()
-            else win.settingsOpen = false
+            else connection.cancel()
         }
     }
     Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; enabled: !win.settingsOpen && !win.pickerOpen; onActivated: Qt.quit() }
@@ -137,6 +149,7 @@ ApplicationWindow {
     Shortcut { sequence: "B"; context: Qt.ApplicationShortcut; enabled: !win.settingsOpen && !win.pickerOpen; onActivated: win.startEditing("popup") }
     Shortcut { sequence: "A"; context: Qt.ApplicationShortcut; enabled: !win.settingsOpen && !win.pickerOpen && backend.online; onActivated: win.openPicker() }
     Shortcut { sequence: "G"; context: Qt.ApplicationShortcut; enabled: !win.settingsOpen && !win.pickerOpen; onActivated: win.grouped = !win.grouped }
+    Shortcut { sequence: "H"; context: Qt.ApplicationShortcut; enabled: !win.pickerOpen && win.membersOf === ""; onActivated: win.openHomeMenu() }
     Shortcut { sequence: "O"; context: Qt.ApplicationShortcut; enabled: !win.settingsOpen && !win.pickerOpen; onActivated: backend.openInBrowser() }
 
     // Right-to-left languages mirror the window; the Translator sets the
@@ -165,14 +178,85 @@ ApplicationWindow {
                     font.pixelSize: 22
                     font.weight: Font.DemiBold
                 }
-                Text {
-                    textFormat: Text.PlainText
-                    text: backend.locationName !== "" ? backend.locationName : backend.url
-                    color: "#5d5d66"
-                    font.pixelSize: 13
-                    Layout.alignment: Qt.AlignBaseline
-                    elide: Text.ElideRight
-                    Layout.maximumWidth: 260
+                // The home shown; the arrow lists every home to switch to (H).
+                Rectangle {
+                    id: homeButton
+                    Layout.preferredHeight: 28
+                    Layout.preferredWidth: Math.min(280, homeRow.implicitWidth + 20)
+                    radius: Math.min(6, theme.radius)
+                    color: homeArea.containsMouse || homeMenu.visible ? "#1d1d22" : "transparent"
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                    Row {
+                        id: homeRow
+                        anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
+                        spacing: 6
+                        Text {
+                            width: Math.min(implicitWidth, 230)
+                            textFormat: Text.PlainText
+                            text: win.homeTitle(win.currentHome()) || backend.locationName || backend.url || qsTr("New home")
+                            color: "#a0a0a8"
+                            font.pixelSize: 13
+                            elide: Text.ElideRight
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Text {
+                            text: homeMenu.visible ? Glyphs.up : Glyphs.down
+                            color: "#8a8a93"
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+                    MouseArea {
+                        id: homeArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: win.openHomeMenu()
+                    }
+                    ToolTip.visible: homeArea.containsMouse && !homeMenu.visible
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("Switch home (H)")
+
+                    Menu {
+                        id: homeMenu
+                        y: homeButton.height + 4
+                        width: Math.min(380, win.width - 40)
+                        background: Rectangle {
+                            implicitWidth: 260
+                            color: "#16161a"
+                            border.color: "#2a2a31"
+                            radius: Math.min(8, theme.radius)
+                        }
+                        Material.roundedScale: theme.radius
+                        Instantiator {
+                            model: backend.homes
+                            delegate: MenuItem {
+                                required property var modelData
+                                text: win.homeTitle(modelData) + (modelData.host && win.homeTitle(modelData) !== modelData.host ? "  ·  " + modelData.host : "")
+                                checkable: true
+                                checked: modelData.current === true
+                                onTriggered: { win.stopEditing(); win.membersOf = ""; backend.switchHome(modelData.id) }
+                            }
+                            onObjectAdded: (index, object) => homeMenu.insertItem(index, object)
+                            onObjectRemoved: (index, object) => homeMenu.removeItem(object)
+                        }
+                        MenuSeparator {}
+                        MenuItem {
+                            text: qsTr("Add home…")
+                            onTriggered: {
+                                win.stopEditing()
+                                win.membersOf = ""
+                                const error = backend.addHome()
+                                if (error === "") win.settingsOpen = true
+                            }
+                        }
+                        MenuItem {
+                            text: qsTr("Rename or remove…")
+                            enabled: backend.configured
+                            onTriggered: { win.stopEditing(); win.settingsOpen = true }
+                        }
+                    }
                 }
                 Rectangle {
                     visible: backend.configured

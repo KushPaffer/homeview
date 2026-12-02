@@ -114,5 +114,18 @@
   "Group by floor and room": "Nach Etage und Raum gruppieren",
   "Show a room's single lights": "Einzelne Lampen eines Raums zeigen",
   "Right-click": "Rechtsklick",
-  "Home Assistant's answer is too large": "Die Antwort von Home Assistant ist zu groß"
+  "Home Assistant's answer is too large": "Die Antwort von Home Assistant ist zu groß",
+  "Add a home": "Zuhause hinzufügen",
+  "Add home…": "Zuhause hinzufügen…",
+  "Click again to remove": "Zum Entfernen erneut klicken",
+  "Home Assistant closed the connection": "Home Assistant hat die Verbindung beendet",
+  "HomeView keeps at most %1 homes": "HomeView merkt sich höchstens %1 Zuhause",
+  "Name in HomeView (Home Assistant calls it %1)": "Name in HomeView (in Home Assistant: %1)",
+  "Name in HomeView, such as Office (optional)": "Name in HomeView, etwa Büro (optional)",
+  "New home": "Neues Zuhause",
+  "Remove this home": "Dieses Zuhause entfernen",
+  "Switch home (H)": "Zuhause wechseln (H)",
+  "Switch home, or add one": "Zuhause wechseln oder hinzufügen",
+  "There is no home %1": "Es gibt kein Zuhause %1",
+  "Rename or remove…": "Umbenennen oder entfernen…"
 }

@@ -39,6 +39,7 @@ Rectangle {
                     { keys: "E", what: qsTr("Edit tiles") },
                     { keys: "A", what: qsTr("Add a tile") },
                     { keys: "G", what: qsTr("Group by floor and room") },
+            { keys: "H", what: qsTr("Switch home, or add one") },
                     { keys: qsTr("Right-click"), what: qsTr("Show a room's single lights") },
                     { keys: "B", what: qsTr("Edit the bar view's tiles") },
                     { keys: "O", what: qsTr("Open Home Assistant in the browser") },

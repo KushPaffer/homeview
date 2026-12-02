@@ -110,8 +110,8 @@ void Client::fetch(std::function<void(const Snapshot &)> done) {
     if (!m_locationName.isEmpty() || !m_version.isEmpty())
         return readStates(base);
     // The instance's name and version, once per run.
-    get("/api/config", 1024 * 1024, [self, base, readStates](int, const QByteArray &body, const QString &) {
-        if (self) {
+    get("/api/config", 1024 * 1024, [self, base, readStates, epoch = m_epoch](int, const QByteArray &body, const QString &) {
+        if (self && self->m_epoch == epoch) {
             const QJsonObject o = QJsonDocument::fromJson(body).object();
             self->m_locationName = o.value("location_name").toString().simplified().left(64);
             self->m_version = o.value("version").toString().simplified().left(32);
@@ -144,8 +144,8 @@ void Client::withRegistry(const QJsonArray &states, std::function<void()> next) 
     if (!stale && !(unknown && now - m_registryAt > 60 * 1000))
         return next();
     QPointer<Client> self(this);
-    RegistryFetch::run(m_config, this, [self, next, now](const Registry &registry, const QString &error) {
-        if (self) {
+    RegistryFetch::run(m_config, this, [self, next, now, epoch = m_epoch](const Registry &registry, const QString &error) {
+        if (self && self->m_epoch == epoch) {
             self->m_registryAt = now;
             if (error.isEmpty()) {
                 self->m_registry = registry;

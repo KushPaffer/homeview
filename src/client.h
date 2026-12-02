@@ -36,10 +36,16 @@ public:
         m_config = config;
         m_locationName.clear();
         m_version.clear();
+        ++m_epoch;
     }
     const Config &config() const { return m_config; }
     // Where the registry cache lives; without one it is fetched every time.
-    void setCacheDirectory(const QString &directory) { m_cacheDirectory = directory; }
+    void setCacheDirectory(const QString &directory) {
+        m_cacheDirectory = directory;
+        m_registryUrl.clear();  // read again from the new place
+        m_registryAt = 0;
+        ++m_epoch;
+    }
 
     // Reads every state (and, once, the instance name and version).
     void fetch(std::function<void(const Snapshot &)> done);
@@ -62,4 +68,7 @@ private:
     Registry m_registry;
     qint64 m_registryAt = 0;
     QString m_registryUrl;
+    // Changes with the connection, so an answer still on its way from the
+    // previous one (another home) never lands in this one's name or cache.
+    int m_epoch = 0;
 };

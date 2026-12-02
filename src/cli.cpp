@@ -19,6 +19,7 @@
 #include "client.h"
 #include "config.h"
 #include "entity.h"
+#include "homes.h"
 #include "layout.h"
 
 namespace {
@@ -39,6 +40,11 @@ const char *kUsage =
     "       homeview tiles <popup|window> move <entity> <index>\n"
     "       homeview tiles window size <entity> <normal|wide>\n"
     "       homeview setup --url <address>      reads the access token from stdin\n"
+    "       homeview homes [list] [--json]      every Home Assistant HomeView knows\n"
+    "       homeview homes use <id>             show another one, in the window and the bar\n"
+    "       homeview homes add [--url <address>]  a new one (token from stdin with --url)\n"
+    "       homeview homes remove <id>          forget one, with its tiles\n"
+    "       homeview homes name <id> [<name>]   your own name for it (none: Home Assistant's)\n"
     "       homeview bar install                add the icon to the Omarchy bar\n"
     "       homeview skill install              install the agent skill for Claude Code\n";
 
@@ -51,10 +57,15 @@ int fail(const QString &message, bool json) {
     return 1;
 }
 
+// The current home's directory, with its connection, tiles, and cache.
+QString homeDirectory() {
+    return Homes::currentDirectory(Config::defaultDirectory());
+}
+
 Snapshot fetchOnce() {
     Client client;
-    client.setConfig(Config::load(Config::defaultDirectory()));
-    client.setCacheDirectory(Config::defaultDirectory());
+    client.setConfig(Config::load(homeDirectory()));
+    client.setCacheDirectory(homeDirectory());
     Snapshot result;
     QEventLoop loop;
     bool finished = false;
@@ -71,7 +82,7 @@ Snapshot fetchOnce() {
 // The first time Home Assistant answers, both views get a few tiles to start
 // with, so the bar isn't empty; after that the layout is the user's.
 Layout layoutFor(const Snapshot &s) {
-    const QString dir = Config::defaultDirectory();
+    const QString dir = homeDirectory();
     if (!Layout::exists(dir) && s.online) {
         Layout seeded;
         seeded.setIds("popup", Entity::suggestedPopup(s.entities));
@@ -105,6 +116,9 @@ int status(const QStringList &args, bool json) {
     if (!Layout::isView(view))
         return fail("--view is popup or window", json);
     const Snapshot s = fetchOnce();
+    const QString base = Config::defaultDirectory();
+    if (s.online && !s.locationName.isEmpty())
+        Homes::setName(base, Homes::currentId(base), s.locationName);
     const QJsonArray tiles = Entity::tilesFor(layoutFor(s).tiles(view), s.entities);
     int on = 0;
     for (const auto &t : tiles)
@@ -116,6 +130,7 @@ int status(const QStringList &args, bool json) {
             {"configured", s.configured}, {"online", s.online}, {"errorCode", s.errorCode},
             {"error", s.error}, {"locationName", s.locationName}, {"version", s.version},
             {"view", view}, {"tiles", tiles}, {"onCount", on}, {"entityCount", s.entities.size()},
+            {"home", Homes::currentId(base)}, {"homes", Homes::describe(base)},
         };
         out << QJsonDocument(o).toJson(QJsonDocument::Compact) << "\n";
         out.flush();
@@ -192,7 +207,7 @@ int call(const QStringList &args, bool json) {
     if (id.isEmpty() || action.isEmpty() || args.size() > 4)
         return fail("usage: homeview call <entity> <action> [value]", json);
     Client client;
-    client.setConfig(Config::load(Config::defaultDirectory()));
+    client.setConfig(Config::load(homeDirectory()));
     QEventLoop loop;
     QString error;
     bool finished = false;
@@ -225,7 +240,7 @@ int tiles(const QStringList &args, bool json) {
     const QString view = args.value(1), verb = args.value(2, "list"), id = args.value(3);
     if (!Layout::isView(view))
         return fail("the view is popup or window", json);
-    const QString dir = Config::defaultDirectory();
+    const QString dir = homeDirectory();
     Layout layout = Layout::load(dir);
     QTextStream out(stdout);
     if (verb == "list") {
@@ -270,7 +285,8 @@ int tiles(const QStringList &args, bool json) {
 }
 
 int setup(const QStringList &args, bool json) {
-    Config c = Config::load(Config::defaultDirectory());
+    const QString base = Config::defaultDirectory();
+    Config c = Config::load(homeDirectory());
     for (int i = 1; i < args.size(); ++i) {
         if (args[i] == "--url" && i + 1 < args.size())
             c.url = Config::normalizeUrl(args[++i]);
@@ -286,9 +302,53 @@ int setup(const QStringList &args, bool json) {
     if (c.url.isEmpty() || c.token.isEmpty())
         return fail("--url and an access token on stdin are needed", json);
     QString error;
-    if (!c.save(Config::defaultDirectory(), &error))
+    if (!Homes::remember(base, Homes::currentId(base), &error) || !c.save(homeDirectory(), &error))
         return fail(error, json);
     return status({"status"}, json);
+}
+
+int homes(const QStringList &args, bool json) {
+    const QString base = Config::defaultDirectory();
+    const QString verb = args.value(1, "list");
+    QString error;
+    if (verb == "use" && args.size() == 3) {
+        if (!Homes::use(base, args[2], &error))
+            return fail(error, json);
+    } else if (verb == "remove" && args.size() == 3) {
+        if (!Homes::remove(base, args[2], &error))
+            return fail(error, json);
+    } else if (verb == "add" && (args.size() == 2 || (args.size() == 4 && args[2] == "--url"))) {
+        Config c;
+        if (args.size() == 4) {
+            c.url = Config::normalizeUrl(args[3]);
+            c.token = QTextStream(stdin).readLine().trimmed();
+            if (c.url.isEmpty() || c.token.isEmpty())
+                return fail("--url and an access token on stdin are needed", json);
+        }
+        const QString id = Homes::add(base, &error);
+        if (id.isEmpty() || (c.isComplete() && !c.save(Homes::directory(base, id), &error)))
+            return fail(error, json);
+    } else if (verb == "name" && (args.size() == 3 || args.size() == 4)) {
+        if (!Homes::setLabel(base, args[2], args.value(3), &error))
+            return fail(error, json);
+    } else if (verb != "list" || args.size() > 2) {
+        return fail("usage: homeview homes [list|use <id>|add [--url <address>]|remove <id>|name <id> [<name>]]", json);
+    }
+    const QJsonArray list = Homes::describe(base);
+    QTextStream out(stdout);
+    if (json) {
+        out << QJsonDocument(list).toJson(QJsonDocument::Compact) << "\n";
+        return 0;
+    }
+    for (const auto &value : list) {
+        const QJsonObject h = value.toObject();
+        out << (h.value("current").toBool() ? "* " : "  ")
+            << QString("%1  %2  %3").arg(h.value("id").toString(), -14)
+                   .arg(h.value("title").toString().isEmpty() ? "-" : h.value("title").toString(), -24)
+                   .arg(h.value("url").toString().isEmpty() ? "not set up" : h.value("url").toString())
+            << "\n";
+    }
+    return 0;
 }
 
 // Copies the bundled bar widget into Omarchy's plugin directory and puts it
@@ -358,6 +418,8 @@ int runCli(QStringList args) {
         return tiles(args, json);
     if (command == "setup")
         return setup(args, json);
+    if (command == "homes")
+        return homes(args, json);
     if (command == "bar" && args.value(1) == "install" && args.size() == 2)
         return installBar();
     if (command == "skill" && args.value(1) == "install" && args.size() == 2)

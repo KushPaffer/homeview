@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "homes.h"
 
 #include <QDesktopServices>
 #include <QFileInfo>
@@ -6,32 +7,62 @@
 #include <QUrl>
 #include <algorithm>
 
-Backend::Backend(const QString &configDirectory, QObject *parent)
-    : QObject(parent), m_directory(configDirectory) {
-    m_client.setConfig(Config::load(m_directory));
-    m_client.setCacheDirectory(m_directory);
-    m_layout = Layout::load(m_directory);
-
+Backend::Backend(const QString &baseDirectory, QObject *parent)
+    : QObject(parent), m_base(baseDirectory) {
     m_timer.setInterval(3000);
     connect(&m_timer, &QTimer::timeout, this, &Backend::refresh);
-    m_timer.start();
 
     m_errorTimer.setSingleShot(true);
     m_errorTimer.setInterval(6000);
     connect(&m_errorTimer, &QTimer::timeout, this, [this] { setActionError({}); });
 
-    // The bar widget changes the layout through the CLI, so the window
-    // follows the file rather than keeping its own copy.
+    // The bar widget changes the layout and the current home through the
+    // CLI, so the window follows the files rather than keeping its own copy.
     m_layoutDebounce.setSingleShot(true);
     m_layoutDebounce.setInterval(60);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_layoutDebounce.start(); });
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_layoutDebounce.start(); });
     connect(&m_layoutDebounce, &QTimer::timeout, this, [this] {
+        const QString current = Homes::currentId(m_base);
+        if (current != m_homeId)
+            return showHome(current);
+        reloadHomes();
         watchLayout();
         m_layout = Layout::load(m_directory);
         rebuildTiles();
     });
+
+    showHome(Homes::currentId(m_base));
+    m_timer.start();
+}
+
+void Backend::reloadHomes() {
+    const QVariantList homes = Homes::describe(m_base).toVariantList();
+    if (homes == m_homes)
+        return;
+    m_homes = homes;
+    emit homesChanged();
+}
+
+void Backend::showHome(const QString &id) {
+    ++m_generation;
+    m_homeId = id;
+    m_directory = Homes::directory(m_base, id);
+    m_client.setConfig(Config::load(m_directory));
+    m_client.setCacheDirectory(m_directory);
+    m_layout = Layout::load(m_directory);
+    m_snapshot = Snapshot();
+    m_entities.clear();
+    m_windowTiles.clear();
+    m_popupTiles.clear();
+    m_actionError.clear();
+    reloadHomes();
     watchLayout();
+    emit homesChanged();
+    emit configChanged();
+    emit tilesChanged();
+    emit actionErrorChanged();
+    emit updated();
     refresh();
 }
 
@@ -39,10 +70,9 @@ void Backend::watchLayout() {
     const auto paths = m_watcher.files() + m_watcher.directories();
     if (!paths.isEmpty())
         m_watcher.removePaths(paths);
-    if (QFileInfo::exists(m_directory))
-        m_watcher.addPath(m_directory);
-    if (QFileInfo::exists(m_directory + "/layout.json"))
-        m_watcher.addPath(m_directory + "/layout.json");
+    for (const QString &path : {m_base, m_base + "/homes.json", m_directory, m_directory + "/layout.json"})
+        if (QFileInfo::exists(path))
+            m_watcher.addPath(path);
 }
 
 void Backend::refresh() {
@@ -55,12 +85,24 @@ void Backend::refresh() {
     m_fetching = true;
     emit loadingChanged();
     QPointer<Backend> self(this);
-    m_client.fetch([self](const Snapshot &s) {
+    const int generation = m_generation;
+    m_client.fetch([self, generation](const Snapshot &s) {
         if (!self)
             return;
         self->m_fetching = false;
+        // Another home is shown by now: ask that one instead.
+        if (generation != self->m_generation) {
+            self->m_refetch = false;
+            emit self->loadingChanged();
+            return self->refresh();
+        }
         const bool wasOnline = self->m_snapshot.online;
         self->m_snapshot = s;
+        // The list shows each home by Home Assistant's own name.
+        if (s.online && !s.locationName.isEmpty()) {
+            Homes::setName(self->m_base, self->m_homeId, s.locationName);
+            self->reloadHomes();
+        }
         // The first answer lays out a few tiles to start with.
         if (s.online && !Layout::exists(self->m_directory)) {
             self->m_layout.setIds("popup", Entity::suggestedPopup(s.entities));
@@ -121,8 +163,9 @@ void Backend::call(const QString &id, const QString &action, const QString &valu
     if (!Entity::resolve(entity, action, value, &serviceCall, &error))
         return setActionError(error);
     QPointer<Backend> self(this);
-    m_client.call(serviceCall, [self](const QString &error) {
-        if (!self)
+    const int generation = m_generation;
+    m_client.call(serviceCall, [self, generation](const QString &error) {
+        if (!self || generation != self->m_generation)
             return;
         self->setActionError(error);
         self->refresh();
@@ -167,9 +210,10 @@ QString Backend::save(const QString &url, const QString &token) {
     if (c.token.isEmpty())
         return tr("Paste a long-lived access token.");
     QString error;
-    if (!c.save(m_directory, &error))
+    if (!Homes::remember(m_base, m_homeId, &error) || !c.save(m_directory, &error))
         return error;
     m_client.setConfig(c);
+    reloadHomes();
     m_snapshot = Snapshot();
     emit configChanged();
     emit updated();
@@ -180,4 +224,38 @@ QString Backend::save(const QString &url, const QString &token) {
 void Backend::openInBrowser() {
     if (!url().isEmpty())
         QDesktopServices::openUrl(QUrl(url()));
+}
+
+void Backend::switchHome(const QString &id) {
+    if (id == m_homeId)
+        return;
+    QString error;
+    if (!Homes::use(m_base, id, &error))
+        return setActionError(error);
+    showHome(id);
+}
+
+QString Backend::addHome() {
+    QString error;
+    const QString id = Homes::add(m_base, &error);
+    if (id.isEmpty())
+        return error;
+    showHome(id);
+    return {};
+}
+
+QString Backend::removeHome(const QString &id) {
+    QString error;
+    if (!Homes::remove(m_base, id, &error))
+        return error;
+    showHome(Homes::currentId(m_base));
+    return {};
+}
+
+QString Backend::renameHome(const QString &id, const QString &label) {
+    QString error;
+    if (!Homes::setLabel(m_base, id, label, &error))
+        return error;
+    reloadHomes();
+    return {};
 }

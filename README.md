@@ -17,6 +17,10 @@ Omarchy theme and language.
 - **Single lights**: right-click a room's lights (a Hue room or any light
   group) for each of its lights, with its own switch and brightness. This
   works in both views.
+- **Several homes**: home, office, a holiday flat. Click the name next to
+  HomeView (or **H**), or the title of the bar's view, for every Home
+  Assistant you added; each has its own connection and tiles, and both
+  views always show the same one.
 - **Your layout**: both views have their own tiles. Add, remove, and
   reorder them in either place: in the window with **E** (or **B** for the
   bar's tiles), in the small view with the pencil.
@@ -60,6 +64,10 @@ Open HomeView, enter Home Assistant's address (for example
 in Home Assistant, *Profile › Security › Long-lived access tokens ›
 Create token*.
 
+To add another Home Assistant, open the list of homes and pick *Add
+home…*. Each home can have its own name in HomeView (many Home
+Assistants are just called "Home"); *Rename or remove…* changes it.
+
 ## How it talks to Home Assistant
 
 - **REST API** for states (`/api/states`) and for switching
@@ -67,10 +75,10 @@ Create token*.
   open and every 20 seconds for the bar icon otherwise.
 - **WebSocket API**, once every 10 minutes, for the entity, device, area,
   and floor registries, which only it has. They are cached in
-  `~/.config/homeview/registry.json`.
+  each home's `registry.json`.
 
-The token is stored in `~/.config/homeview/config.json`, readable only by
-you, and is only ever sent to the address you entered: a redirect to
+Each home's token is stored in `~/.config/homeview/homes/<id>/config.json`,
+readable only by you, and is only ever sent to the address you entered: a redirect to
 another host, scheme, or port is refused. Answers are size-limited (32 MiB
 for states and registries, 64 KiB for a switch's answer) and time out
 after 8 seconds (10 for the registries). Over `http://` the token crosses your
@@ -83,6 +91,7 @@ Assistant is reachable from outside it.
 | --- | --- |
 | R | Refresh now |
 | G | Rooms or your own order |
+| H | Switch home, or add one |
 | E | Edit tiles (window) |
 | B | Edit the bar view's tiles |
 | A | Add a tile |
@@ -101,6 +110,7 @@ homeview status --json [--view popup|window]
 homeview entities --json [--all] [<filter>]
 homeview call <entity> toggle|on|off|brightness <0-100>|temperature <deg>|open|close|stop|playpause|next|previous|lock|unlock|run
 homeview tiles <popup|window> list|add|remove|move|size ...
+homeview homes [use <id>|add [--url <address>]|remove <id>|name <id> [<name>]]
 homeview skill install    # agent skill for Claude Code
 ```
 
