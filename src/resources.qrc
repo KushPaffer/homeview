@@ -1,0 +1,19 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="EntityTile.qml">EntityTile.qml</file>
+        <file alias="EntityPicker.qml">EntityPicker.qml</file>
+        <file alias="MembersSheet.qml">MembersSheet.qml</file>
+        <file alias="ConnectionPage.qml">ConnectionPage.qml</file>
+        <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
+        <file alias="HouseIcon.qml">HouseIcon.qml</file>
+        <file alias="Glyphs.js">Glyphs.js</file>
+        <file alias="i18n/de.json">i18n/de.json</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="skill/SKILL.md">skill/SKILL.md</file>
+        <file alias="bar/manifest.json">../bar/manifest.json</file>
+        <file alias="bar/BarWidget.qml">../bar/BarWidget.qml</file>
+        <file alias="bar/i18n/en.json">../bar/i18n/en.json</file>
+        <file alias="bar/i18n/de.json">../bar/i18n/de.json</file>
+    </qresource>
+</RCC>

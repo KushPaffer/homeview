@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=HomeView
+Comment=Your Home Assistant's lights, thermostats, covers, and sensors as tiles
+Comment[de]=Lichter, Thermostate, Rollos und Sensoren deines Home Assistant als Kacheln
+Exec=homeview open
+Icon=homeview
+Terminal=false
+Categories=Utility;HomeAutomation;
+Keywords=home assistant;hass;smart home;light;thermostat;switch;
+Keywords[de]=home assistant;hass;smart home;licht;lampe;thermostat;heizung;schalter;rollo;
+StartupWMClass=homeview

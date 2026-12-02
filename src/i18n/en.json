@@ -1,0 +1,14 @@
+{
+  "Connected: %n entities": {
+    "one": "Connected: %n entity",
+    "other": "Connected: %n entities"
+  },
+  "%n light(s)": {
+    "one": "%n light",
+    "other": "%n lights"
+  },
+  "%n light(s) · right-click for each": {
+    "one": "%n light · right-click for it",
+    "other": "%n lights · right-click for each"
+  }
+}

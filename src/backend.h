@@ -1,0 +1,85 @@
+#pragma once
+
+#include <QFileSystemWatcher>
+#include <QObject>
+#include <QTimer>
+#include <QVariantList>
+
+#include "client.h"
+#include "layout.h"
+
+// The window's state: the latest states from Home Assistant, both views'
+// tiles, and the connection settings.
+class Backend : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool configured READ configured NOTIFY configChanged)
+    Q_PROPERTY(QString url READ url NOTIFY configChanged)
+    Q_PROPERTY(bool hasToken READ hasToken NOTIFY configChanged)
+    Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
+    Q_PROPERTY(bool online READ online NOTIFY updated)
+    Q_PROPERTY(bool hasData READ hasData NOTIFY updated)
+    Q_PROPERTY(QString errorCode READ errorCode NOTIFY updated)
+    Q_PROPERTY(QString error READ error NOTIFY updated)
+    Q_PROPERTY(QString locationName READ locationName NOTIFY updated)
+    Q_PROPERTY(QString version READ version NOTIFY updated)
+    Q_PROPERTY(QVariantList entities READ entities NOTIFY updated)
+    Q_PROPERTY(QVariantList windowTiles READ windowTiles NOTIFY tilesChanged)
+    Q_PROPERTY(QVariantList popupTiles READ popupTiles NOTIFY tilesChanged)
+    Q_PROPERTY(QString actionError READ actionError NOTIFY actionErrorChanged)
+
+public:
+    explicit Backend(const QString &configDirectory, QObject *parent = nullptr);
+
+    bool configured() const { return m_client.config().isComplete(); }
+    QString url() const { return m_client.config().url; }
+    bool hasToken() const { return !m_client.config().token.isEmpty(); }
+    bool loading() const { return m_fetching; }
+    bool online() const { return m_snapshot.online; }
+    bool hasData() const { return m_snapshot.fetchedAt > 0; }
+    QString errorCode() const { return m_snapshot.errorCode; }
+    QString error() const { return m_snapshot.error; }
+    QString locationName() const { return m_snapshot.locationName; }
+    QString version() const { return m_snapshot.version; }
+    QVariantList entities() const { return m_entities; }
+    QVariantList windowTiles() const { return m_windowTiles; }
+    QVariantList popupTiles() const { return m_popupTiles; }
+    QString actionError() const { return m_actionError; }
+
+    Q_INVOKABLE void refresh();
+    // Runs a tile's action, see Entity::resolve.
+    Q_INVOKABLE void call(const QString &id, const QString &action, const QString &value = {});
+    Q_INVOKABLE void addTile(const QString &view, const QString &id, int index = -1);
+    Q_INVOKABLE void removeTile(const QString &view, const QString &id);
+    Q_INVOKABLE void moveTile(const QString &view, const QString &id, int index);
+    Q_INVOKABLE void setTileSize(const QString &view, const QString &id, const QString &size);
+    // Saves the connection; an empty token keeps the stored one. Returns an
+    // error message, or an empty string.
+    Q_INVOKABLE QString save(const QString &url, const QString &token);
+    Q_INVOKABLE void openInBrowser();
+
+signals:
+    void updated();
+    void loadingChanged();
+    void configChanged();
+    void tilesChanged();
+    void actionErrorChanged();
+
+private:
+    void rebuildTiles();
+    void watchLayout();
+    void changeLayout(const std::function<bool(Layout &)> &change);
+    void setActionError(const QString &error);
+
+    QString m_directory;
+    Client m_client;
+    Snapshot m_snapshot;
+    Layout m_layout;
+    bool m_fetching = false;
+    bool m_refetch = false;
+    QTimer m_timer;
+    QTimer m_errorTimer;
+    QFileSystemWatcher m_watcher;
+    QTimer m_layoutDebounce;
+    QVariantList m_entities, m_windowTiles, m_popupTiles;
+    QString m_actionError;
+};
