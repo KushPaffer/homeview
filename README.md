@@ -117,6 +117,11 @@ homeview homes [use <id>|add [--url <address>]|remove <id>|name <id> [<name>]]
 homeview skill install    # agent skill for Claude Code
 ```
 
+`status`, `entities`, `call`, `tiles`, and `setup` act on the selected home,
+read once when the command starts; `--home <id>` names another. The bar icon
+always passes the home it shows, so a click never reaches a home you just
+switched away from.
+
 ## License
 
 MIT

@@ -31,6 +31,8 @@ const char *kUsage =
     "       homeview entities [--json] [--all] [<filter>]\n"
     "                                           every entity Home Assistant has\n"
     "       homeview call <entity> <action> [value] [--json]\n"
+    "       --home <id> with status, entities, call, tiles, or setup acts on that home,\n"
+    "                   not the selected one (homeview homes lists the ids)\n"
     "                                           toggle, on, off, brightness <0-100>,\n"
     "                                           temperature <deg>, open, close, stop,\n"
     "                                           playpause, next, previous, lock, unlock, run\n"
@@ -57,9 +59,14 @@ int fail(const QString &message, bool json) {
     return 1;
 }
 
-// The current home's directory, with its connection, tiles, and cache.
+// The home this command acts on, fixed once when it starts: the one named
+// with --home, or the one selected at that moment. A switch to another
+// home meanwhile never redirects a running command.
+QString g_home;
+
+// That home's directory, with its connection, tiles, and cache.
 QString homeDirectory() {
-    return Homes::currentDirectory(Config::defaultDirectory());
+    return Homes::directory(Config::defaultDirectory(), g_home);
 }
 
 Snapshot fetchOnce() {
@@ -118,7 +125,7 @@ int status(const QStringList &args, bool json) {
     const Snapshot s = fetchOnce();
     const QString base = Config::defaultDirectory();
     if (s.online && !s.locationName.isEmpty())
-        Homes::setName(base, Homes::currentId(base), s.locationName);
+        Homes::setName(base, g_home, s.locationName);
     const QJsonArray tiles = Entity::tilesFor(layoutFor(s).tiles(view), s.entities);
     int on = 0;
     for (const auto &t : tiles)
@@ -130,7 +137,7 @@ int status(const QStringList &args, bool json) {
             {"configured", s.configured}, {"online", s.online}, {"errorCode", s.errorCode},
             {"error", s.error}, {"locationName", s.locationName}, {"version", s.version},
             {"view", view}, {"tiles", tiles}, {"onCount", on}, {"entityCount", s.entities.size()}, {"entitiesTotal", std::max(s.entitiesTotal, int(s.entities.size()))},
-            {"home", Homes::currentId(base)}, {"homes", Homes::describe(base)},
+            {"home", g_home}, {"homes", Homes::describe(base)},
         };
         out << QJsonDocument(o).toJson(QJsonDocument::Compact) << "\n";
         out.flush();
@@ -302,7 +309,7 @@ int setup(const QStringList &args, bool json) {
     if (c.url.isEmpty() || c.token.isEmpty())
         return fail("--url and an access token on stdin are needed", json);
     QString error;
-    if (!Homes::remember(base, Homes::currentId(base), &error) || !c.save(homeDirectory(), &error))
+    if (!Homes::remember(base, g_home, &error) || !c.save(homeDirectory(), &error))
         return fail(error, json);
     return status({"status"}, json);
 }
@@ -407,6 +414,16 @@ bool isGuiCommand(const QStringList &args) {
 
 int runCli(QStringList args) {
     const bool json = args.removeAll("--json") > 0;
+    const QString base = Config::defaultDirectory();
+    const qsizetype at = args.indexOf("--home");
+    if (at >= 0) {
+        g_home = args.value(at + 1);
+        args.remove(at, std::min<qsizetype>(2, args.size() - at));
+        if (!Homes::isValidId(g_home) || Homes::load(base).indexOf(g_home) < 0)
+            return fail(QString("no home with the id %1").arg(g_home.left(32)), json);
+    } else {
+        g_home = Homes::currentId(base);
+    }
     const QString command = args.value(0);
     if (command == "status")
         return status(args, json);
