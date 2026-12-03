@@ -102,7 +102,7 @@ void Client::fetch(std::function<void(const Snapshot &)> done) {
             s.version = self->m_version;
             const QJsonArray states = doc.array();
             self->withRegistry(states, [self, done, s, states]() mutable {
-                s.entities = Entity::simplifyAll(states, self ? self->m_registry : Registry());
+                s.entities = Entity::simplifyAll(states, self ? self->m_registry : Registry(), &s.entitiesTotal);
                 done(s);
             });
         });

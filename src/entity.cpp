@@ -122,8 +122,8 @@ QJsonObject simplify(const QJsonObject &s, const RegistryEntry *registry) {
         // A light that only knows on and off has no brightness to set.
         const QJsonArray modes = a.value("supported_color_modes").toArray();
         bool dimmable = false;
-        for (const auto &m : modes)
-            if (m.toString() != "onoff")
+        for (qsizetype i = 0; i < std::min<qsizetype>(modes.size(), 16); ++i)
+            if (modes[i].toString() != "onoff")
                 dimmable = true;
         if (number(a.value("brightness"), &v)) {
             dimmable = true;
@@ -137,9 +137,10 @@ QJsonObject simplify(const QJsonObject &s, const RegistryEntry *registry) {
             o["group"] = true;
         if (a.value("entity_id").isArray()) {
             QJsonArray members;
-            for (const auto &m : a.value("entity_id").toArray())
-                if (members.size() < 64 && isValidId(m.toString()))
-                    members.append(m.toString());
+            const QJsonArray ids = a.value("entity_id").toArray();
+            for (qsizetype i = 0; i < ids.size() && members.size() < 64; ++i)
+                if (isValidId(ids[i].toString()))
+                    members.append(ids[i].toString());
             o["members"] = members;
         }
     }
@@ -176,16 +177,21 @@ QJsonObject simplify(const QJsonObject &s, const RegistryEntry *registry) {
     return o;
 }
 
-QJsonArray simplifyAll(const QJsonArray &states, const Registry &registry) {
+QJsonArray simplifyAll(const QJsonArray &states, const Registry &registry, int *total) {
     QJsonArray out;
+    int count = 0;
     for (const auto &value : states) {
         const QJsonObject s = value.toObject();
         const QString id = s.value("entity_id").toString();
         if (!isValidId(id))
             continue;
+        if (++count > kMaxEntities)
+            continue;
         const auto it = registry.constFind(id);
         out.append(simplify(s, it == registry.constEnd() ? nullptr : &it.value()));
     }
+    if (total)
+        *total = count;
     return out;
 }
 

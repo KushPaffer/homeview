@@ -19,7 +19,8 @@ struct Snapshot {
     QString error;
     QString locationName;
     QString version;
-    QJsonArray entities;  // simplified, see Entity::simplify
+    QJsonArray entities;  // simplified, see Entity::simplify; at most Entity::kMaxEntities
+    int entitiesTotal = 0;  // valid entities Home Assistant listed
     qint64 fetchedAt = 0;
 };
 

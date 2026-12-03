@@ -81,7 +81,10 @@ Each home's token is stored in `~/.config/homeview/homes/<id>/config.json`,
 readable only by you, and is only ever sent to the address you entered: a redirect to
 another host, scheme, or port is refused. Answers are size-limited (32 MiB
 for states and registries, 64 KiB for a switch's answer) and time out
-after 8 seconds (10 for the registries). Over `http://` the token crosses your
+after 8 seconds (10 for the registries). Lists are capped while they are
+read, so nothing longer is ever held or sorted: at most 10,000 entities,
+64 members per group, and 20,000 registry entries, 5000 devices, 500 areas,
+and 100 floors. Over `http://` the token crosses your
 network unencrypted, as with Home Assistant's own app; use `https://` if Home
 Assistant is reachable from outside it.
 

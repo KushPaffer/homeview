@@ -7,6 +7,7 @@
 #include "entity.h"
 #include "homes.h"
 #include "layout.h"
+#include "registry.h"
 
 class HomeViewTests : public QObject {
     Q_OBJECT
@@ -16,6 +17,29 @@ class HomeViewTests : public QObject {
     }
 
 private slots:
+    // A huge answer is cut while reading: entities, registry, members.
+    void capsWhatHomeAssistantLists() {
+        QJsonArray states;
+        QJsonArray ids;
+        for (int i = 0; i < 300; ++i)
+            ids.append(QString("light.l%1").arg(i));
+        states.append(QJsonObject{{"entity_id", "light.group"}, {"state", "on"},
+                                  {"attributes", QJsonObject{{"entity_id", ids}}}});
+        for (int i = 0; i < 15000; ++i)
+            states.append(QJsonObject{{"entity_id", QString("sensor.s%1").arg(i)}, {"state", "1"}});
+        int total = 0;
+        const QJsonArray out = Entity::simplifyAll(states, {}, &total);
+        QCOMPARE(out.size(), Entity::kMaxEntities);
+        QCOMPARE(total, 15001);
+        QCOMPARE(out[0].toObject().value("members").toArray().size(), 64);
+
+        QJsonArray entities;
+        for (int i = 0; i < 50000; ++i)
+            entities.append(QJsonObject{{"entity_id", QString("sensor.s%1").arg(i)}});
+        const Registry registry = RegistryCache::build(entities, {}, {}, {});
+        QCOMPARE(registry.size(), 20000);
+    }
+
     void normalizesAddresses() {
         QCOMPARE(Config::normalizeUrl("homeassistant.local:8123"), QString("http://homeassistant.local:8123"));
         QCOMPARE(Config::normalizeUrl(" https://ha.example.org/lovelace/0?x=1 "), QString("https://ha.example.org"));

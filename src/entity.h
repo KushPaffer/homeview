@@ -24,8 +24,12 @@ bool isValidId(const QString &id);
 // from Home Assistant is cut to a sane length, since it ends up in the bar.
 QJsonObject simplify(const QJsonObject &state, const RegistryEntry *registry = nullptr);
 
-// The whole /api/states answer, simplified, invalid ids dropped.
-QJsonArray simplifyAll(const QJsonArray &states, const Registry &registry = {});
+// The most entities HomeView keeps from one answer. Large homes have a few
+// thousand; past this the rest is only counted, never held or sorted.
+constexpr int kMaxEntities = 10000;
+// The whole /api/states answer, simplified, invalid ids dropped, at most
+// kMaxEntities; total, if given, gets how many valid ones there were.
+QJsonArray simplifyAll(const QJsonArray &states, const Registry &registry = {}, int *total = nullptr);
 
 // Domains that are settings or plumbing rather than things in the house.
 bool isTechnicalDomain(const QString &domain);

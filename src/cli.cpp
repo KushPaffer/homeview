@@ -129,7 +129,7 @@ int status(const QStringList &args, bool json) {
         const QJsonObject o{
             {"configured", s.configured}, {"online", s.online}, {"errorCode", s.errorCode},
             {"error", s.error}, {"locationName", s.locationName}, {"version", s.version},
-            {"view", view}, {"tiles", tiles}, {"onCount", on}, {"entityCount", s.entities.size()},
+            {"view", view}, {"tiles", tiles}, {"onCount", on}, {"entityCount", s.entities.size()}, {"entitiesTotal", std::max(s.entitiesTotal, int(s.entities.size()))},
             {"home", Homes::currentId(base)}, {"homes", Homes::describe(base)},
         };
         out << QJsonDocument(o).toJson(QJsonDocument::Compact) << "\n";

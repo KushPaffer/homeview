@@ -1,5 +1,7 @@
 #include "registry.h"
 
+#include <algorithm>
+
 #include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
@@ -14,6 +16,10 @@
 
 namespace {
 constexpr qint64 kMaxMessage = 32 * 1024 * 1024;
+constexpr qsizetype kMaxRegistryEntities = 20000;  // disabled ones count too
+constexpr qsizetype kMaxDevices = 5000;
+constexpr qsizetype kMaxAreas = 500;
+constexpr qsizetype kMaxFloors = 100;
 constexpr int kTimeoutMs = 10000;
 
 QString clip(const QString &text, int length) {
@@ -26,18 +32,21 @@ namespace RegistryCache {
 
 Registry build(const QJsonArray &entities, const QJsonArray &devices, const QJsonArray &areas,
                const QJsonArray &floors) {
+    // Each list is read only up to its limit, so a huge registry is never
+    // held whole: far above a real home, far below what could hurt.
+    const auto first = [](const QJsonArray &list, qsizetype limit) { return std::min(list.size(), limit); };
     struct Floor { QString name; int level = 1000; };
     QHash<QString, Floor> floorInfo;
-    for (const auto &value : floors) {
-        const QJsonObject f = value.toObject();
+    for (qsizetype i = 0; i < first(floors, kMaxFloors); ++i) {
+        const QJsonObject f = floors[i].toObject();
         const QJsonValue level = f.value("level");
         floorInfo.insert(f.value("floor_id").toString(),
                          {clip(f.value("name").toString(), 48), level.isDouble() ? level.toInt() : 999});
     }
     QHash<QString, QString> areaNames;
     QHash<QString, Floor> areaFloors;
-    for (const auto &value : areas) {
-        const QJsonObject a = value.toObject();
+    for (qsizetype i = 0; i < first(areas, kMaxAreas); ++i) {
+        const QJsonObject a = areas[i].toObject();
         areaNames.insert(a.value("area_id").toString(), clip(a.value("name").toString(), 48));
         const QString floorId = a.value("floor_id").toString();
         if (floorInfo.contains(floorId))
@@ -47,8 +56,8 @@ Registry build(const QJsonArray &entities, const QJsonArray &devices, const QJso
     // (Backup) are plumbing, not things in the house; the weather isn't.
     struct Device { QString name, area; bool plumbing = false; };
     QHash<QString, Device> deviceInfo;
-    for (const auto &value : devices) {
-        const QJsonObject d = value.toObject();
+    for (qsizetype i = 0; i < first(devices, kMaxDevices); ++i) {
+        const QJsonObject d = devices[i].toObject();
         const QString byUser = d.value("name_by_user").toString();
         deviceInfo.insert(d.value("id").toString(),
                           {clip(byUser.isEmpty() ? d.value("name").toString() : byUser, 64),
@@ -59,10 +68,10 @@ Registry build(const QJsonArray &entities, const QJsonArray &devices, const QJso
                                || d.value("model").toString() == "Bridge"});
     }
     Registry registry;
-    for (const auto &value : entities) {
-        const QJsonObject e = value.toObject();
+    for (qsizetype i = 0; i < first(entities, kMaxRegistryEntities); ++i) {
+        const QJsonObject e = entities[i].toObject();
         const QString id = e.value("entity_id").toString();
-        if (id.isEmpty())
+        if (id.isEmpty() || id.size() > 255)
             continue;
         const Device device = deviceInfo.value(e.value("device_id").toString());
         // An entity's own area wins over its device's.
@@ -94,7 +103,7 @@ QJsonObject toJson(const Registry &registry, qint64 fetchedAt) {
 Registry fromJson(const QJsonObject &o, qint64 *fetchedAt) {
     Registry registry;
     const QJsonObject entities = o.value("entities").toObject();
-    for (auto it = entities.begin(); it != entities.end(); ++it) {
+    for (auto it = entities.begin(); it != entities.end() && registry.size() < kMaxRegistryEntities; ++it) {
         const QJsonObject e = it.value().toObject();
         RegistryEntry entry;
         entry.area = clip(e.value("area").toString(), 48);
