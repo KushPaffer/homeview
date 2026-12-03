@@ -69,7 +69,8 @@ Rectangle {
                     // answer sets it again, so the binding must survive that.
                     Binding on checked { value: sheet.group.on === true; restoreMode: Binding.RestoreNone }
                     Material.accent: theme.accent
-                    onToggled: backend.call(sheet.group.id, "toggle", "")
+                    // The tile's own state decides, so a quick second click switches back.
+                    onToggled: backend.call(sheet.group.id, checked ? "on" : "off", "")
                 }
             }
 
@@ -121,6 +122,7 @@ Rectangle {
                                     textFormat: Text.PlainText
                                     // Several lights often share a name, so the id tells them apart.
                                     text: !row.available ? qsTr("Unavailable")
+                                        : row.light.pending === true ? (row.light.on ? qsTr("Turning on…") : qsTr("Turning off…")) + " · " + (row.light.id || "")
                                         : (row.light.on && row.light.dimmable ? sheet.num(row.light.brightness, 0) + " % · " : "") + (row.light.id || "")
                                     color: "#6f6f78"
                                     font.pixelSize: 11
@@ -131,7 +133,7 @@ Rectangle {
                                 enabled: row.available
                                 Binding on checked { value: row.light.on === true; restoreMode: Binding.RestoreNone }
                                 Material.accent: theme.accent
-                                onToggled: backend.call(row.light.id, "toggle", "")
+                                onToggled: backend.call(row.light.id, checked ? "on" : "off", "")
                             }
                         }
                         Slider {

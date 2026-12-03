@@ -1,6 +1,9 @@
 #pragma once
 
 #include <QFileSystemWatcher>
+#include <QHash>
+#include <QSet>
+#include <QJsonArray>
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
@@ -88,6 +91,23 @@ private:
     // Points everything at the given home and asks it for its states.
     void showHome(const QString &id);
     void reloadHomes();
+
+    // Switched a moment ago and not yet reported back: Home Assistant
+    // (a Hue room especially) can take seconds, and its answers meanwhile
+    // still say the old state. The tiles show the new one, marked pending,
+    // until it is confirmed or 12 seconds pass.
+    // from: what Home Assistant said when it was clicked. If that already
+    // was the wanted state (a quick click back), an earlier call may still
+    // flip it, so only a later report or 6 seconds confirm it.
+    struct Pending { bool on; bool from; qint64 since; };
+    QHash<QString, Pending> m_pending;
+    QJsonArray withPending(const QJsonArray &entities) const;
+    void prunePending();
+    // One call per entity at a time, so a later click can't overtake an
+    // earlier one on the way; clicks meanwhile leave only the last to send.
+    QSet<QString> m_sending;
+    QHash<QString, Entity::ServiceCall> m_queued;
+    void send(const QString &id, const Entity::ServiceCall &call);
 
     QString m_base;
     QString m_homeId;

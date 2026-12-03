@@ -211,6 +211,8 @@ Rectangle {
         const s = entity.state, dc = entity.deviceClass || ""
         if (s === "unavailable") return qsTr("Unavailable")
         if (s === "unknown" && kind !== "action") return qsTr("Unknown")
+        // Sent, but Home Assistant hasn't reported it yet.
+        if (entity.pending === true) return on ? qsTr("Turning on…") : qsTr("Turning off…")
         switch (kind) {
         case "toggle":
             if (entity.domain === "light" && on && entity.dimmable) return num(entity.brightness, 0) + " %"

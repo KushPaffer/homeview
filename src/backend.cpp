@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "homes.h"
 
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QPointer>
@@ -52,6 +53,9 @@ void Backend::showHome(const QString &id) {
     m_client.setCacheDirectory(m_directory);
     m_layout = Layout::load(m_directory);
     m_snapshot = Snapshot();
+    m_pending.clear();
+    m_sending.clear();
+    m_queued.clear();
     m_entities.clear();
     m_windowTiles.clear();
     m_popupTiles.clear();
@@ -98,6 +102,7 @@ void Backend::refresh() {
         }
         const bool wasOnline = self->m_snapshot.online;
         self->m_snapshot = s;
+        self->prunePending();
         // The list shows each home by Home Assistant's own name.
         if (s.online && !s.locationName.isEmpty()) {
             Homes::setName(self->m_base, self->m_homeId, s.locationName);
@@ -133,9 +138,43 @@ void Backend::refresh() {
     });
 }
 
+QJsonArray Backend::withPending(const QJsonArray &entities) const {
+    if (m_pending.isEmpty())
+        return entities;
+    QJsonArray out;
+    for (const auto &value : entities) {
+        QJsonObject e = value.toObject();
+        const auto it = m_pending.constFind(e.value("id").toString());
+        if (it != m_pending.constEnd()) {
+            e["on"] = it->on;
+            e["pending"] = true;
+        }
+        out.append(e);
+    }
+    return out;
+}
+
+void Backend::prunePending() {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    QHash<QString, bool> actual;
+    for (const auto &value : m_snapshot.entities) {
+        const QJsonObject e = value.toObject();
+        actual.insert(e.value("id").toString(), e.value("on").toBool());
+    }
+    for (auto it = m_pending.begin(); it != m_pending.end();) {
+        const bool confirmed = actual.contains(it.key()) && actual.value(it.key()) == it->on
+                               && (it->from != it->on || now - it->since > 6000);
+        if (confirmed || now - it->since > 12000)
+            it = m_pending.erase(it);
+        else
+            ++it;
+    }
+}
+
 void Backend::rebuildTiles() {
-    const QVariantList window = Entity::tilesFor(m_layout.tiles("window"), m_snapshot.entities).toVariantList();
-    const QVariantList popup = Entity::tilesFor(m_layout.tiles("popup"), m_snapshot.entities).toVariantList();
+    const QJsonArray entities = withPending(m_snapshot.entities);
+    const QVariantList window = Entity::tilesFor(m_layout.tiles("window"), entities).toVariantList();
+    const QVariantList popup = Entity::tilesFor(m_layout.tiles("popup"), entities).toVariantList();
     // Most refreshes change nothing; only real changes reach the tiles.
     if (window == m_windowTiles && popup == m_popupTiles)
         return;
@@ -158,15 +197,46 @@ void Backend::call(const QString &id, const QString &action, const QString &valu
     for (const auto &e : m_snapshot.entities)
         if (e.toObject().value("id").toString() == id)
             entity = e.toObject();
+    const QString kind = entity.value("kind").toString();
+    const bool shownOn = m_pending.contains(id) ? m_pending.value(id).on : entity.value("on").toBool();
+    // A toggle is sent as the state it should end in, judged by what the
+    // tile shows: clicking again before Home Assistant caught up then
+    // switches back rather than toggling its old state a second time.
+    QString sent = action;
+    if (action == "toggle" && (kind == "toggle" || kind == "climate"))
+        sent = shownOn ? "off" : "on";
     Entity::ServiceCall serviceCall;
     QString error;
-    if (!Entity::resolve(entity, action, value, &serviceCall, &error))
+    if (!Entity::resolve(entity, sent, value, &serviceCall, &error))
         return setActionError(error);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const bool reported = entity.value("on").toBool();
+    if (sent == "on" || sent == "off")
+        m_pending.insert(id, {sent == "on", reported, now});
+    else if (sent == "brightness" && (value.toDouble() > 0) != reported)
+        m_pending.insert(id, {value.toDouble() > 0, reported, now});
+    rebuildTiles();
+    if (m_sending.contains(id))
+        m_queued.insert(id, serviceCall);
+    else
+        send(id, serviceCall);
+}
+
+void Backend::send(const QString &id, const Entity::ServiceCall &serviceCall) {
+    m_sending.insert(id);
     QPointer<Backend> self(this);
     const int generation = m_generation;
-    m_client.call(serviceCall, [self, generation](const QString &error) {
+    m_client.call(serviceCall, [self, generation, id](const QString &error) {
         if (!self || generation != self->m_generation)
             return;
+        self->m_sending.remove(id);
+        if (self->m_queued.contains(id))
+            return self->send(id, self->m_queued.take(id));
+        // Home Assistant refused: show what it really is.
+        if (!error.isEmpty()) {
+            self->m_pending.remove(id);
+            self->rebuildTiles();
+        }
         self->setActionError(error);
         self->refresh();
     });
